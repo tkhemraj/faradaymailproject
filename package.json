@@ -2,6 +2,9 @@
   "name": "faradaymail",
   "version": "1.0.0",
   "type": "module",
+  "author": "Tarique Khemraj <t.khemraj@gmail.com>",
+  "license": "UNLICENSED",
+  "private": true,
   "scripts": {
     "dev": "vite",
     "build": "vite build",

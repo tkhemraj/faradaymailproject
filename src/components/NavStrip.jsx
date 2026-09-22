@@ -16,6 +16,7 @@ export default function NavStrip({ user }) {
       {user?.admin && (
         <NavItem icon={<AdminIcon />} label="Admin" active={active('/admin')} onClick={() => navigate('/admin')} />
       )}
+      <div style={S.copyright} title="© 2026 Tarique Khemraj">tk</div>
     </nav>
   );
 }
@@ -55,7 +56,11 @@ function AdminIcon() {
 const S = {
   strip: {
     width: 'var(--nav-w)', display: 'flex', flexDirection: 'column', alignItems: 'center',
-    padding: '10px 0', background: 'var(--bg-nav-2)', borderRight: '1px solid var(--border)',
+    padding: '10px 0 8px', background: 'var(--bg-nav-2)', borderRight: '1px solid var(--border)',
     gap: 4, flexShrink: 0,
+  },
+  copyright: {
+    fontSize: 9, fontWeight: 700, color: 'rgba(255,255,255,0.18)', letterSpacing: '0.08em',
+    textTransform: 'uppercase', marginTop: 4, userSelect: 'none', cursor: 'default',
   },
 };

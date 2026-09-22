@@ -23,7 +23,10 @@ export default function TopBar({ user, onLogout, search, onSearch }) {
     <header style={S.bar}>
       <div style={S.brand}>
         <LogoMark />
-        <span style={S.brandName}>FaraDayMail</span>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+          <span style={S.brandName}>FaraDayMail</span>
+          <span style={S.brandBy}>by tkhemraj</span>
+        </div>
       </div>
 
       {onSearch != null && (
@@ -305,6 +308,7 @@ const S = {
     width: 'calc(var(--nav-w) + var(--folder-w))', flexShrink: 0,
   },
   brandName: { fontFamily: 'var(--font-display)', fontSize: 14, fontWeight: 700, color: '#fff', letterSpacing: '-0.02em' },
+  brandBy: { fontSize: 9, fontWeight: 500, color: 'rgba(255,255,255,0.32)', letterSpacing: '0.04em', lineHeight: 1 },
   searchWrap: {
     flex: 1, display: 'flex', alignItems: 'center', gap: 8,
     background: 'rgba(255,255,255,0.15)', border: '1px solid rgba(255,255,255,0.22)',
