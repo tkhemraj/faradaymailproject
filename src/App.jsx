@@ -9,6 +9,7 @@ import Calendar from './pages/Calendar.jsx';
 import Rules from './pages/Rules.jsx';
 import Files from './pages/Files.jsx';
 import Teams from './pages/Teams.jsx';
+import Compliance from './pages/Compliance.jsx';
 
 export default function App() {
   const { user, loading } = useAuth();
@@ -32,8 +33,9 @@ export default function App() {
       <Route path="/calendar/*" element={user ? <Calendar /> : <Navigate to="/login" replace />} />
       <Route path="/rules/*"    element={user ? <Rules />    : <Navigate to="/login" replace />} />
       <Route path="/files/*"    element={user ? <Files />   : <Navigate to="/login" replace />} />
-      <Route path="/teams/*"    element={user ? <Teams />   : <Navigate to="/login" replace />} />
-      <Route path="/chat/*"     element={<Navigate to="/teams" replace />} />
+      <Route path="/teams/*"      element={user ? <Teams />      : <Navigate to="/login" replace />} />
+      <Route path="/compliance/*" element={user?.admin ? <Compliance /> : <Navigate to="/mail" replace />} />
+      <Route path="/chat/*"       element={<Navigate to="/teams" replace />} />
       <Route path="/voice/*"    element={<Navigate to="/teams" replace />} />
       <Route path="*" element={<Navigate to={user ? '/mail' : '/login'} replace />} />
     </Routes>

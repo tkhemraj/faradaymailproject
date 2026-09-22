@@ -40,12 +40,21 @@ One interface for everything: email, calendar, file management, real-time federa
 - **Bridge support** — Microsoft Teams, Discord, Slack (via Matterbridge or matrix-appservice)
 - Real-time sync with long-polling fallback
 
-### VoIP (in development)
-- WebRTC dial pad built into the Teams panel
-- Inbound/outbound PSTN calls via SIP trunk (Telnyx)
+### VoIP (FaraDayConnect)
+- WebRTC dial pad built into the Teams panel — no app install required
+- Per-user PJSIP endpoint auto-provisioned on first call (SIP.js → Asterisk WSS:8089)
+- Inbound/outbound PSTN calls via SIP trunk (Telnyx or any SIP provider)
 - Call history and redial
 - Microsoft Teams Direct Routing support (use your own PSTN for Teams Phone)
-- coturn TURN/STUN server for NAT traversal
+- coturn TURN/STUN server for NAT traversal (DTLS-SRTP media)
+
+### Security & Compliance
+- **Immutable audit log** — SHA-256 hash-chained event log; every auth, admin, and file action recorded with user, IP, timestamp, and chain hash for tamper detection
+- **CMMC 2.0 compliance posture** — live `GET /api/audit/cmmc` returns Level 1/2 control status, evidence citations, and compliance percentage
+- **Forensics export** — `GET /api/audit/export?fmt=json|csv` dumps the full signed audit trail for SIEM ingestion or legal hold
+- **Hash chain verification** — `GET /api/audit/verify` replays the chain and flags any tampered entries
+- WebAuthn/FIDO2 passkey auth (hardware keys, Touch ID, Face ID, Windows Hello)
+- TOTP (RFC 6238) two-factor authentication
 
 ### Themes
 50 built-in themes across light, dark, OLED, neon, pastel, and high-contrast variants. Persisted per user.
@@ -62,7 +71,7 @@ One interface for everything: email, calendar, file management, real-time federa
 |---|---|
 | Frontend | React 18, Vite, React Router |
 | Messaging | Matrix Client-Server API (any homeserver — Synapse, Conduit, Dendrite) |
-| VoIP | WebRTC, FreeSWITCH (mod_verto), coturn |
+| VoIP | WebRTC, SIP.js, Asterisk 6 + PJSIP, coturn |
 | PSTN | Telnyx SIP trunk |
 | Auth | JWT + WebAuthn (FIDO2) |
 | Fonts | Plus Jakarta Sans, Inter |
@@ -74,7 +83,7 @@ One interface for everything: email, calendar, file management, real-time federa
 - A Matrix homeserver (Synapse recommended for production, Conduit for lightweight)
 - An IMAP/SMTP mail account or self-hosted mail stack (Postfix + Dovecot)
 - Node.js 20+ for the backend API
-- For VoIP: a Telnyx account and DIDs, FreeSWITCH on your server, coturn
+- For VoIP: Asterisk 6+ with PJSIP + WSS transport, coturn on port 3478, optional Telnyx SIP trunk for PSTN
 
 ---
 
@@ -147,18 +156,38 @@ server {
 
 ---
 
-## VoIP / PSTN Setup
+### VoIP / PSTN Setup
 
 Full guide in [`docs/voip.md`](docs/voip.md) (in progress).
 
 Short version:
-1. Install FreeSWITCH with `mod_verto` enabled
-2. Configure your Telnyx SIP trunk as an outbound profile
-3. Run coturn on port 3478 (UDP/TCP)
-4. Set `TURN_SECRET` and `FREESWITCH_*` env vars
-5. Assign DIDs to users in the admin panel
+1. Deploy Asterisk 6 with the `voip` docker-compose profile (includes coturn)
+2. Place TLS certs at `/certs/fullchain.pem` and `/certs/privkey.pem`
+3. Set `ARI_USER` and `ARI_PASS` in `.env` (default: `faraday:faraday`)
+4. Optionally set `TELNYX_API_KEY` for PSTN number management
+5. Set `SIP_DOMAIN` to your public FQDN
+6. Each user's PJSIP endpoint is auto-provisioned on first call — no manual config
 
-For **Microsoft Teams Direct Routing**: configure FreeSWITCH as the SBC, point your Teams tenant's voice routing policy at your domain on port 5061 (TLS). Users get PSTN calling in Teams without a Microsoft Calling Plan.
+For **Microsoft Teams Direct Routing**: configure Asterisk as the SBC on port 5061 (TLS), point your Teams tenant's voice routing policy at your domain. Users get PSTN calling in Teams without a Microsoft Calling Plan.
+
+---
+
+## Security & Compliance
+
+FaraDayMail ships with a built-in CMMC 2.0 compliance layer:
+
+```bash
+# Live compliance posture (admin token required)
+curl -H "Authorization: Bearer $TOKEN" https://mail.yourdomain.com/api/audit/cmmc
+
+# Export signed audit log for SIEM / legal hold
+curl -H "Authorization: Bearer $TOKEN" "https://mail.yourdomain.com/api/audit/export?fmt=csv" -o audit.csv
+
+# Verify hash chain integrity
+curl -H "Authorization: Bearer $TOKEN" https://mail.yourdomain.com/api/audit/verify
+```
+
+Every event in the audit log is SHA-256 hash-chained to the previous entry. Tampering with any record breaks the chain and is detected instantly by `/api/audit/verify`.
 
 ---
 

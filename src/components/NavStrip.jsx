@@ -14,6 +14,9 @@ export default function NavStrip({ user }) {
       <NavItem icon={<TeamsIcon />}    label="Teams"    active={active('/teams')}    onClick={() => navigate('/teams')} />
       <div style={{ flex: 1 }} />
       {user?.admin && (
+        <NavItem icon={<ShieldIcon />}  label="Security" active={active('/compliance')} onClick={() => navigate('/compliance')} />
+      )}
+      {user?.admin && (
         <NavItem icon={<AdminIcon />} label="Admin" active={active('/admin')} onClick={() => navigate('/admin')} />
       )}
       <div style={S.copyright} title="© 2026 Tarique Khemraj">tk</div>
@@ -51,6 +54,9 @@ function TeamsIcon() {
 }
 function AdminIcon() {
   return <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>;
+}
+function ShieldIcon() {
+  return <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>;
 }
 
 const S = {
