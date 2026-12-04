@@ -9,11 +9,23 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     const t = localStorage.getItem('fdm_token');
-    const u = localStorage.getItem('fdm_user');
-    if (t && u) {
-      try { setUser(JSON.parse(u)); setToken(t); } catch {}
-    }
-    setLoading(false);
+    if (!t) { setLoading(false); return; }
+    fetch('/api/auth/me', { headers: { Authorization: `Bearer ${t}` } })
+      .then(r => {
+        if (!r.ok) throw new Error('invalid');
+        return r.json();
+      })
+      .then(userData => {
+        setToken(t);
+        setUser(userData);
+        localStorage.setItem('fdm_user', JSON.stringify(userData));
+      })
+      .catch(() => {
+        localStorage.removeItem('fdm_token');
+        localStorage.removeItem('fdm_user');
+        localStorage.removeItem('fdm_pass');
+      })
+      .finally(() => setLoading(false));
   }, []);
 
   function login(t, userData) {

@@ -753,76 +753,501 @@ function AddIdpModal({ headers, onClose, onDone }) {
 
 // ── Directory Panel ────────────────────────────────────────────────────────────
 
-function DirectoryPanel() {
-  const baseDn = 'dc=mail,dc=mesatoshoreauto,dc=com';
-  const adminDn = `cn=admin,${baseDn}`;
+const DIR_TABS = ['Status', 'Provision', 'FSMO', 'Sync', 'Join Script', 'Federation'];
 
-  const row = (label, value) => (
-    <div key={label} style={{ display: 'flex', gap: 12, padding: '8px 0', borderBottom: '1px solid var(--border-light)' }}>
-      <span style={{ fontFamily: 'var(--font)', fontSize: 12, color: 'var(--text-3)', width: 140, flexShrink: 0 }}>{label}</span>
-      <code style={{ fontFamily: 'monospace', fontSize: 12, color: 'var(--text-0)', wordBreak: 'break-all' }}>{value}</code>
+function DirectoryPanel() {
+  const [tab, setTab] = useState('Status');
+  const [status, setStatus] = useState(null);
+  const [fsmo, setFsmo] = useState(null);
+  const [sync, setSync] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const token = localStorage.getItem('fdm_token');
+  const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+
+  async function fetchAll() {
+    setLoading(true);
+    const [s, f, sy] = await Promise.all([
+      fetch('/api/directory/status', { headers: h }).then(r => r.json()).catch(() => null),
+      fetch('/api/directory/fsmo', { headers: h }).then(r => r.json()).catch(() => null),
+      fetch('/api/directory/sync-status', { headers: h }).then(r => r.json()).catch(() => null),
+    ]);
+    setStatus(s); setFsmo(f); setSync(sy);
+    setLoading(false);
+  }
+
+  useEffect(() => { fetchAll(); }, []);
+
+  const ds = { maxWidth: 760 };
+  const tabBar = {
+    display: 'flex', gap: 2, marginBottom: 20, borderBottom: '1px solid var(--border)',
+    overflowX: 'auto',
+  };
+
+  return (
+    <div style={ds}>
+      <div style={tabBar}>
+        {DIR_TABS.map(t => (
+          <button key={t} onClick={() => setTab(t)} style={{
+            padding: '7px 14px', background: 'none', border: 'none',
+            borderBottom: tab === t ? '2px solid var(--brand)' : '2px solid transparent',
+            fontFamily: 'var(--font)', fontSize: 12, fontWeight: tab === t ? 600 : 400,
+            color: tab === t ? 'var(--brand)' : 'var(--text-3)', cursor: 'pointer',
+            whiteSpace: 'nowrap', marginBottom: -1,
+          }}>
+            {t}
+          </button>
+        ))}
+      </div>
+
+      {loading && <div style={{ color: 'var(--text-3)', fontSize: 13 }}>Loading…</div>}
+
+      {!loading && tab === 'Status' && <DirStatus status={status} onRefresh={fetchAll} />}
+      {!loading && tab === 'Provision' && <DirProvision headers={h} status={status} onDone={fetchAll} />}
+      {!loading && tab === 'FSMO' && <DirFsmo fsmo={fsmo} headers={h} onDone={fetchAll} />}
+      {!loading && tab === 'Sync' && <DirSync sync={sync} />}
+      {!loading && tab === 'Join Script' && <DirJoinScript status={status} />}
+      {!loading && tab === 'Federation' && <DirFederation status={status} />}
     </div>
   );
+}
 
-  const section = (title, children) => (
-    <div style={{ marginBottom: 24 }}>
-      <div style={{ fontFamily: 'var(--font)', fontSize: 11, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 10 }}>{title}</div>
-      {children}
-    </div>
+function DirStatus({ status, onRefresh }) {
+  if (!status) return <DirError msg="Could not reach /api/directory/status" />;
+
+  const s = status;
+  const dot = (up) => (
+    <span style={{
+      display: 'inline-block', width: 8, height: 8, borderRadius: '50%', marginRight: 6,
+      background: up ? '#16a34a' : '#dc2626',
+      boxShadow: up ? '0 0 5px rgba(22,163,74,0.5)' : 'none',
+    }} />
   );
 
   return (
-    <div style={{ maxWidth: 720, fontFamily: 'var(--font)' }}>
-      <div style={{ background: 'var(--bg-pane)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: '20px 24px', marginBottom: 20 }}>
-        {section('LDAP Server', <>
-          {row('Base DN', baseDn)}
-          {row('Admin DN', adminDn)}
-          {row('Admin password', '(set via LDAP_ADMIN_PASSWORD env)')}
-          {row('LDAP port', '389 (plain / STARTTLS)')}
-          {row('LDAPS port', '636 (TLS)')}
-          {row('Users DN', `ou=People,${baseDn}`)}
-          {row('Groups DN', `ou=Groups,${baseDn}`)}
-          {row('User filter', '(objectClass=inetOrgPerson)')}
-        </>)}
-        {section('User Attributes', <>
-          {row('uid', 'Local part of email (e.g. alice)')}
-          {row('mail', 'Full email address')}
-          {row('cn / displayName', 'Display name from FaraDayMail')}
-          {row('employeeType', '"admin" or "user"')}
-          {row('uidNumber', 'User ID')}
-          {row('homeDirectory', '/home/{uid}')}
-        </>)}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {/* Main status card */}
+      <div style={DC.card}>
+        <div style={DC.cardHeader}>
+          <span style={{ fontFamily: 'var(--font)', fontWeight: 700, fontSize: 14, color: 'var(--text-0)' }}>
+            {dot(s.samba_running)}
+            Active Directory DC — {s.provisioned ? 'Provisioned' : 'Not provisioned'}
+          </span>
+          <button className="btn btn-ghost" style={{ height: 28, fontSize: 12 }} onClick={onRefresh}>Refresh</button>
+        </div>
+        <div style={DC.grid}>
+          <DirKV label="Mode" value={s.mode || '—'} />
+          <DirKV label="Samba running" value={s.samba_running ? 'Yes' : 'No'} ok={s.samba_running} />
+          <DirKV label="Provisioned" value={s.provisioned ? 'Yes' : 'No'} ok={s.provisioned} />
+          {s.domain?.raw && <DirKV label="Domain level" value={s.domain.raw} />}
+          {s.join_script_url && <DirKV label="Join script" value={s.join_script_url} code />}
+        </div>
       </div>
 
-      <div style={{ background: 'var(--bg-pane)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: '20px 24px' }}>
-        {section('Federation — connect external apps', <>
-          <FedApp name="Nextcloud" color="#0082c9" steps={[
+      {/* Integrations */}
+      <div style={DC.card}>
+        <div style={DC.sectionTitle}>Integrations</div>
+        <div style={DC.grid}>
+          {Object.entries(s.integrations || {}).map(([k, v]) => (
+            <DirKV key={k} label={k.replace(/_/g, ' ')} value={v ? 'Available' : 'Unavailable'} ok={v} />
+          ))}
+        </div>
+      </div>
+
+      {!s.provisioned && (
+        <div style={{ ...DC.card, borderColor: 'rgba(245,158,11,0.4)', background: 'rgba(245,158,11,0.04)' }}>
+          <div style={{ fontFamily: 'var(--font)', fontSize: 13, color: 'var(--text-1)', lineHeight: 1.6 }}>
+            <strong style={{ color: 'var(--warn)' }}>No domain provisioned.</strong>{' '}
+            Switch to the <strong>Provision</strong> tab to create a Samba 4 Active Directory domain on this server.
+            Once provisioned, Windows, Mac, and Linux machines can join via Kerberos/LDAP.
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DirProvision({ headers, status, onDone }) {
+  const [form, setForm] = useState({
+    domain: 'faradaymail.online',
+    realm: 'FARADAYMAIL',
+    admin_password: '',
+    dns_backend: 'SAMBA_INTERNAL',
+    bind_ip: '',
+  });
+  const [result, setResult] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const f = k => e => setForm(p => ({ ...p, [k]: e.target.value }));
+
+  async function submit(e) {
+    e.preventDefault();
+    if (!confirm('Provision a new Samba AD domain? This is a one-time operation.')) return;
+    setLoading(true); setResult(null);
+    const body = { ...form };
+    if (!body.bind_ip) delete body.bind_ip;
+    const r = await fetch('/api/directory/provision', {
+      method: 'POST', headers,
+      body: JSON.stringify(body),
+    });
+    const data = await r.json();
+    setResult({ ok: r.ok, data });
+    setLoading(false);
+    if (r.ok && data.ok) onDone();
+  }
+
+  const alreadyProvisioned = status?.provisioned;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {alreadyProvisioned && (
+        <div style={{ ...DC.card, borderColor: 'rgba(22,163,74,0.3)' }}>
+          <div style={{ fontFamily: 'var(--font)', fontSize: 13, color: '#16a34a' }}>
+            Domain already provisioned. Re-provisioning will overwrite the existing domain configuration.
+          </div>
+        </div>
+      )}
+
+      <div style={DC.card}>
+        <div style={DC.sectionTitle}>Provision Samba 4 Active Directory</div>
+        <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+            <div style={DC.field}>
+              <label style={DC.label}>AD Domain (FQDN)</label>
+              <input style={S.input} value={form.domain} onChange={f('domain')} placeholder="corp.example.com" required />
+              <span style={DC.hint}>The full DNS name for the domain</span>
+            </div>
+            <div style={DC.field}>
+              <label style={DC.label}>NetBIOS Realm</label>
+              <input style={S.input} value={form.realm} onChange={f('realm')} placeholder="CORP"
+                required pattern="[A-Z0-9-]{1,15}" title="1–15 uppercase letters/digits/hyphens"
+                onInput={e => e.target.value = e.target.value.toUpperCase()} />
+              <span style={DC.hint}>Short Windows workgroup name, max 15 chars</span>
+            </div>
+            <div style={DC.field}>
+              <label style={DC.label}>Administrator Password</label>
+              <input style={S.input} type="password" value={form.admin_password} onChange={f('admin_password')}
+                required minLength={14} autoComplete="new-password" />
+              <span style={DC.hint}>Min 14 chars — used for domain Administrator account</span>
+            </div>
+            <div style={DC.field}>
+              <label style={DC.label}>DNS Backend</label>
+              <select style={S.input} value={form.dns_backend} onChange={f('dns_backend')}>
+                <option value="SAMBA_INTERNAL">SAMBA_INTERNAL (recommended)</option>
+                <option value="BIND9_DLZ">BIND9_DLZ (external BIND)</option>
+              </select>
+              <span style={DC.hint}>SAMBA_INTERNAL embeds a DNS server</span>
+            </div>
+            <div style={DC.field}>
+              <label style={DC.label}>Bind IP (optional)</label>
+              <input style={S.input} value={form.bind_ip} onChange={f('bind_ip')} placeholder="0.0.0.0" />
+              <span style={DC.hint}>Leave blank to bind all interfaces</span>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', paddingTop: 4 }}>
+            <button type="submit" className="btn btn-primary" disabled={loading}>
+              {loading ? 'Provisioning…' : 'Provision Domain'}
+            </button>
+          </div>
+        </form>
+      </div>
+
+      {result && (
+        <div style={{ ...DC.card, borderColor: result.ok && result.data.ok ? 'rgba(22,163,74,0.4)' : 'rgba(245,158,11,0.4)' }}>
+          <div style={DC.sectionTitle}>{result.ok && result.data.ok ? 'Provisioned' : result.data.reason === 'not_root' ? 'Manual execution required' : 'Error'}</div>
+          {result.data.message && (
+            <pre style={{ fontFamily: 'monospace', fontSize: 12, color: 'var(--text-1)', background: 'var(--bg-nav)', padding: 12, borderRadius: 'var(--radius)', overflowX: 'auto', margin: '8px 0 0', lineHeight: 1.5 }}>
+              {result.data.message}
+            </pre>
+          )}
+          {result.data.manual_command && (
+            <div style={{ marginTop: 12 }}>
+              <div style={DC.label}>Run this on the server as root:</div>
+              <code style={{ display: 'block', fontFamily: 'monospace', fontSize: 12, background: 'var(--bg-nav)', padding: '8px 12px', borderRadius: 'var(--radius)', marginTop: 6, color: 'var(--text-0)', userSelect: 'all' }}>
+                {result.data.manual_command}
+              </code>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DirFsmo({ fsmo, headers, onDone }) {
+  const [transferForm, setTransferForm] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [msg, setMsg] = useState('');
+
+  const ROLES = [
+    { key: 'pdc_emulator', label: 'PDC Emulator', desc: 'Time sync, password changes, Group Policy' },
+    { key: 'rid_master', label: 'RID Master', desc: 'Allocates security ID pools' },
+    { key: 'infrastructure_master', label: 'Infrastructure Master', desc: 'Cross-domain object references' },
+    { key: 'schema_master', label: 'Schema Master', desc: 'AD schema changes (forest-wide)' },
+    { key: 'domain_naming_master', label: 'Domain Naming Master', desc: 'Add/remove domains (forest-wide)' },
+  ];
+
+  const roleMap = { pdc_emulator: 'pdc', rid_master: 'rid', infrastructure_master: 'infrastructure', schema_master: 'schema', domain_naming_master: 'naming' };
+
+  async function doTransfer(e) {
+    e.preventDefault();
+    setLoading(true); setMsg('');
+    const r = await fetch('/api/directory/fsmo/transfer', {
+      method: 'POST', headers,
+      body: JSON.stringify({ role: roleMap[transferForm.key], target_dc: transferForm.target }),
+    });
+    const data = await r.json();
+    setMsg(r.ok ? `✓ Transferred ${transferForm.label} to ${transferForm.target}` : (data.error || 'Transfer failed'));
+    setLoading(false);
+    if (r.ok) { setTransferForm(null); onDone(); }
+  }
+
+  const roles = fsmo?.roles || {};
+  const notConfigured = Object.values(roles).every(v => v === 'not_configured' || !v);
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {fsmo?.error && (
+        <div style={{ ...DC.card, borderColor: 'rgba(220,38,38,0.3)' }}>
+          <div style={{ fontFamily: 'var(--font)', fontSize: 13, color: 'var(--danger)' }}>
+            {fsmo.error}
+          </div>
+        </div>
+      )}
+
+      {notConfigured && !fsmo?.error && (
+        <div style={{ ...DC.card, borderColor: 'rgba(245,158,11,0.3)' }}>
+          <div style={{ fontFamily: 'var(--font)', fontSize: 13, color: 'var(--text-2)' }}>
+            Samba not provisioned — FSMO roles are unavailable. Provision a domain first.
+          </div>
+        </div>
+      )}
+
+      <div style={DC.card}>
+        <div style={DC.sectionTitle}>FSMO Role Holders</div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          {ROLES.map(role => {
+            const holder = roles[role.key];
+            const isConfigured = holder && holder !== 'not_configured';
+            return (
+              <div key={role.key} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 0', borderBottom: '1px solid var(--border-light)' }}>
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontFamily: 'var(--font)', fontSize: 13, fontWeight: 600, color: 'var(--text-0)' }}>{role.label}</div>
+                  <div style={{ fontFamily: 'var(--font)', fontSize: 11, color: 'var(--text-3)', marginTop: 1 }}>{role.desc}</div>
+                </div>
+                <div style={{ fontFamily: 'monospace', fontSize: 12, color: isConfigured ? 'var(--text-0)' : 'var(--text-3)', minWidth: 140, textAlign: 'right' }}>
+                  {isConfigured ? holder : '—'}
+                </div>
+                {isConfigured && (
+                  <button className="btn btn-ghost" style={{ height: 26, fontSize: 11, padding: '0 10px' }}
+                    onClick={() => setTransferForm({ key: role.key, label: role.label, target: '' })}>
+                    Transfer
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {transferForm && (
+        <div style={DC.card}>
+          <div style={DC.sectionTitle}>Transfer: {transferForm.label}</div>
+          <form onSubmit={doTransfer} style={{ display: 'flex', gap: 10, alignItems: 'flex-end' }}>
+            <div style={{ flex: 1, ...DC.field }}>
+              <label style={DC.label}>Target DC hostname or IP</label>
+              <input style={S.input} value={transferForm.target}
+                onChange={e => setTransferForm(p => ({ ...p, target: e.target.value }))}
+                placeholder="dc2.faradaymail.online" required />
+            </div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" className="btn btn-ghost" onClick={() => setTransferForm(null)}>Cancel</button>
+              <button type="submit" className="btn btn-primary" disabled={loading}>{loading ? 'Transferring…' : 'Transfer'}</button>
+            </div>
+          </form>
+          {msg && <div style={{ marginTop: 10, fontFamily: 'var(--font)', fontSize: 12, color: msg.startsWith('✓') ? '#16a34a' : 'var(--danger)' }}>{msg}</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DirSync({ sync }) {
+  if (!sync) return <DirError msg="Could not reach /api/directory/sync-status" />;
+
+  const sources = sync.by_source || {};
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div style={DC.card}>
+        <div style={DC.sectionTitle}>User Population</div>
+        <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', marginBottom: 16 }}>
+          <BigStat label="Total active" value={sync.total_users ?? '—'} />
+          <BigStat label="Local accounts" value={sources.local ?? 0} />
+          <BigStat label="LDAP / AD" value={sources.ldap_ad ?? 0} />
+          <BigStat label="OIDC" value={sources.oidc ?? 0} />
+          <BigStat label="SCIM" value={sources.scim ?? 0} />
+        </div>
+      </div>
+
+      <div style={DC.card}>
+        <div style={DC.sectionTitle}>Connection Modes</div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {Object.entries(sync.directory_modes || {}).map(([k, v]) => (
+            <div key={k} style={{ display: 'flex', gap: 12, padding: '7px 0', borderBottom: '1px solid var(--border-light)' }}>
+              <span style={{ fontFamily: 'var(--font)', fontSize: 12, color: 'var(--text-3)', width: 120, flexShrink: 0 }}>{k.replace(/_/g, ' ')}</span>
+              <span style={{ fontFamily: 'var(--font)', fontSize: 12, color: 'var(--text-1)' }}>{v}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DirJoinScript({ status }) {
+  const [script, setScript] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const token = localStorage.getItem('fdm_token');
+
+  async function fetchScript() {
+    setLoading(true);
+    const r = await fetch('/api/directory/join-script', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const text = await r.text();
+    setScript(text);
+    setLoading(false);
+  }
+
+  function copyScript() {
+    navigator.clipboard.writeText(script).catch(() => {});
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div style={DC.card}>
+        <div style={DC.sectionTitle}>Linux Domain Join Script</div>
+        <div style={{ fontFamily: 'var(--font)', fontSize: 13, color: 'var(--text-2)', marginBottom: 14, lineHeight: 1.6 }}>
+          Fetches and runs the FaraDayMail domain join script on any Ubuntu, Debian, RHEL, or Arch Linux machine.
+          Installs SSSD + realm, configures Kerberos, and joins the machine to the AD domain.
+        </div>
+        {!status?.provisioned && (
+          <div style={{ fontFamily: 'var(--font)', fontSize: 12, color: 'var(--warn)', marginBottom: 12 }}>
+            Domain not yet provisioned — join script will reference the configured domain but may not connect.
+          </div>
+        )}
+        <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+          <button className="btn btn-primary" onClick={fetchScript} disabled={loading}>
+            {loading ? 'Fetching…' : 'Fetch Script'}
+          </button>
+          {script && (
+            <button className="btn btn-ghost" onClick={copyScript}>Copy to clipboard</button>
+          )}
+        </div>
+        <div style={{ fontFamily: 'var(--font)', fontSize: 12, color: 'var(--text-3)', marginTop: 8, lineHeight: 1.6 }}>
+          Or run directly on the target machine:
+          <code style={{ display: 'block', marginTop: 6, fontFamily: 'monospace', fontSize: 12, background: 'var(--bg-nav)', padding: '8px 12px', borderRadius: 'var(--radius)', color: 'var(--text-0)', userSelect: 'all' }}>
+            curl -sf {window.location.origin}/api/directory/join-script | sudo bash
+          </code>
+        </div>
+      </div>
+
+      {script && (
+        <div style={DC.card}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+            <div style={DC.sectionTitle}>Script Preview</div>
+            <button className="btn btn-ghost" style={{ height: 26, fontSize: 11 }} onClick={copyScript}>Copy</button>
+          </div>
+          <pre style={{
+            fontFamily: 'monospace', fontSize: 11, color: 'var(--text-1)',
+            background: 'var(--bg-nav)', padding: 14, borderRadius: 'var(--radius)',
+            overflowX: 'auto', maxHeight: 400, overflowY: 'auto', lineHeight: 1.55,
+            margin: 0,
+          }}>
+            {script}
+          </pre>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DirFederation({ status }) {
+  const domain = status?.domain?.provisioned ? 'faradaymail.online' : 'faradaymail.online';
+  const dc = Object.assign({ parts: domain.split('.') }, {});
+  const baseDn = domain.split('.').map(p => `dc=${p}`).join(',');
+  const adminDn = `cn=Administrator,cn=Users,${baseDn}`;
+  const usersDn = `cn=Users,${baseDn}`;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div style={DC.card}>
+        <div style={DC.sectionTitle}>LDAP / AD Connection Details</div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
+          {[
+            ['Base DN', baseDn],
+            ['Admin DN', adminDn],
+            ['Users DN', usersDn],
+            ['Groups DN', `cn=Groups,${baseDn}`],
+            ['LDAP port', '389 (plain / STARTTLS)'],
+            ['LDAPS port', '636 (TLS)'],
+            ['Kerberos realm', domain.toUpperCase()],
+            ['User filter', '(objectClass=person)'],
+            ['Username attr', 'sAMAccountName'],
+            ['Email attr', 'mail'],
+            ['Display name', 'displayName'],
+          ].map(([k, v]) => (
+            <div key={k} style={{ display: 'flex', gap: 12, padding: '8px 0', borderBottom: '1px solid var(--border-light)' }}>
+              <span style={{ fontFamily: 'var(--font)', fontSize: 12, color: 'var(--text-3)', width: 150, flexShrink: 0 }}>{k}</span>
+              <code style={{ fontFamily: 'monospace', fontSize: 12, color: 'var(--text-0)', wordBreak: 'break-all' }}>{v}</code>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div style={DC.card}>
+        <div style={DC.sectionTitle}>App Integration Guides</div>
+        {[
+          { name: 'Nextcloud', color: '#0082c9', steps: [
             'Settings → Administration → LDAP / AD integration',
-            `Server: your-server:389, Base DN: ${baseDn}`,
-            `User DN: ${adminDn}, password: LDAP_ADMIN_PASSWORD`,
-            'User filter: (objectClass=inetOrgPerson)',
-            'Login attribute: uid, Display name: displayName, Email: mail',
-          ]} />
-          <FedApp name="Gitea" color="#609926" steps={[
+            `Server: ${window.location.hostname}:389  Base DN: ${baseDn}`,
+            `Bind DN: ${adminDn}  — use your AD Administrator password`,
+            'User filter: (objectClass=person)',
+            'Username attr: sAMAccountName  Display: displayName  Email: mail',
+          ]},
+          { name: 'Gitea', color: '#609926', steps: [
             'Admin → Authentication Sources → Add LDAP (via BindDN)',
-            `Host: your-server, Port: 389, Base DN: ${baseDn}`,
+            `Host: ${window.location.hostname}  Port: 389  Base DN: ${baseDn}`,
             `Bind DN: ${adminDn}`,
-            'User search base: ou=People,…, Filter: (uid=%s)',
-            'Username attr: uid, Email attr: mail, Name attr: displayName',
-          ]} />
-          <FedApp name="Keycloak" color="#4D4D4D" steps={[
-            'User Federation → Add provider → ldap',
-            `Connection URL: ldap://your-server:389, Bind DN: ${adminDn}`,
-            `Users DN: ou=People,${baseDn}`,
-            'Username LDAP attr: uid, RDN: uid, UUID: entryUUID, User object classes: inetOrgPerson',
-          ]} />
-          <FedApp name="Jenkins" color="#D33833" steps={[
+            'User search: (sAMAccountName=%s)',
+            'Username: sAMAccountName  Email: mail  Display: displayName',
+          ]},
+          { name: 'Keycloak', color: '#4D4D4D', steps: [
+            'User Federation → Add provider → Active Directory',
+            `Connection URL: ldap://${window.location.hostname}:389`,
+            `Bind DN: ${adminDn}  Users DN: ${usersDn}`,
+            'Username attr: sAMAccountName  RDN: cn  UUID: objectGUID',
+            'User object classes: person, organizationalPerson, user',
+          ]},
+          { name: 'Jenkins', color: '#D33833', steps: [
             'Manage Jenkins → Configure Security → LDAP',
-            `Server: your-server:389, Root DN: ${baseDn}`,
+            `Server: ${window.location.hostname}:389  Root DN: ${baseDn}`,
             `Manager DN: ${adminDn}`,
-            'User search filter: uid={0}, Group search base: ou=Groups',
-          ]} />
-        </>)}
+            'User search: sAMAccountName={0}  Group base: cn=Groups',
+          ]},
+          { name: 'Grafana', color: '#F46800', steps: [
+            '[auth.ldap] enabled = true  host = ' + window.location.hostname,
+            `base_dn = ${baseDn}  bind_dn = ${adminDn}`,
+            'search_filter = (sAMAccountName=%s)  search_base_dns = [' + usersDn + ']',
+            'username = sAMAccountName  name = displayName  email = mail',
+          ]},
+          { name: 'GitLab', color: '#FC6D26', steps: [
+            'Admin Area → Settings → General → Sign-in restrictions → LDAP',
+            `host: ${window.location.hostname}  port: 389  base: ${baseDn}`,
+            `bind_dn: ${adminDn}`,
+            'uid: sAMAccountName  encryption: plain  verify_certificates: false',
+          ]},
+        ].map(app => <FedApp key={app.name} {...app} />)}
       </div>
     </div>
   );
@@ -831,25 +1256,79 @@ function DirectoryPanel() {
 function FedApp({ name, color, steps }) {
   const [open, setOpen] = useState(false);
   return (
-    <div style={{ marginBottom: 8 }}>
+    <div style={{ marginBottom: 6 }}>
       <button type="button" onClick={() => setOpen(o => !o)} style={{
         display: 'flex', alignItems: 'center', gap: 10, width: '100%',
         background: 'var(--bg-nav)', border: '1px solid var(--border)',
-        borderRadius: 'var(--radius)', padding: '8px 12px', cursor: 'pointer',
-        fontFamily: 'var(--font)', fontSize: 13, color: 'var(--text-0)',
+        borderRadius: 'var(--radius)', padding: '9px 14px', cursor: 'pointer',
+        fontFamily: 'var(--font)', fontSize: 13, fontWeight: 500, color: 'var(--text-0)',
       }}>
-        <span style={{ width: 8, height: 8, borderRadius: '50%', background: color, flexShrink: 0 }} />
+        <span style={{ width: 9, height: 9, borderRadius: '50%', background: color, flexShrink: 0 }} />
         {name}
-        <span style={{ marginLeft: 'auto', color: 'var(--text-3)', fontSize: 10 }}>{open ? '▲' : '▼'}</span>
+        <span style={{ marginLeft: 'auto', color: 'var(--text-3)', fontSize: 11 }}>{open ? '▲' : '▼'}</span>
       </button>
       {open && (
-        <ol style={{ margin: '6px 0 0 0', padding: '0 0 0 24px', fontFamily: 'var(--font)', fontSize: 12, color: 'var(--text-1)', lineHeight: 1.7 }}>
-          {steps.map((s, i) => <li key={i}>{s}</li>)}
-        </ol>
+        <div style={{ border: '1px solid var(--border)', borderTop: 'none', borderRadius: '0 0 var(--radius) var(--radius)', padding: '10px 14px', background: 'var(--bg-pane)' }}>
+          <ol style={{ margin: 0, padding: '0 0 0 20px', fontFamily: 'monospace', fontSize: 12, color: 'var(--text-1)', lineHeight: 1.8 }}>
+            {steps.map((s, i) => <li key={i}>{s}</li>)}
+          </ol>
+        </div>
       )}
     </div>
   );
 }
+
+function DirKV({ label, value, ok, code }) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+      <span style={{ fontFamily: 'var(--font)', fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-3)' }}>{label}</span>
+      {code
+        ? <code style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--text-0)', wordBreak: 'break-all' }}>{value}</code>
+        : <span style={{ fontFamily: 'var(--font)', fontSize: 13, color: ok === true ? '#16a34a' : ok === false ? '#dc2626' : 'var(--text-0)', fontWeight: 500 }}>{value}</span>
+      }
+    </div>
+  );
+}
+
+function BigStat({ label, value }) {
+  return (
+    <div>
+      <div style={{ fontFamily: 'monospace', fontSize: 28, fontWeight: 500, color: 'var(--text-0)', lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>{value}</div>
+      <div style={{ fontFamily: 'var(--font)', fontSize: 11, color: 'var(--text-3)', marginTop: 4 }}>{label}</div>
+    </div>
+  );
+}
+
+function DirError({ msg }) {
+  return (
+    <div style={{ ...DC.card, borderColor: 'rgba(220,38,38,0.3)' }}>
+      <div style={{ fontFamily: 'var(--font)', fontSize: 13, color: 'var(--danger)' }}>{msg}</div>
+    </div>
+  );
+}
+
+const DC = {
+  card: {
+    background: 'var(--bg-pane)', border: '1px solid var(--border)',
+    borderRadius: 'var(--radius-lg)', padding: '18px 20px',
+  },
+  cardHeader: {
+    display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14,
+  },
+  sectionTitle: {
+    fontFamily: 'var(--font)', fontSize: 11, fontWeight: 700,
+    textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--text-3)', marginBottom: 12,
+  },
+  grid: {
+    display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '14px 20px',
+  },
+  field: { display: 'flex', flexDirection: 'column', gap: 4 },
+  label: {
+    fontFamily: 'var(--font)', fontSize: 11, fontWeight: 600,
+    textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-2)',
+  },
+  hint: { fontFamily: 'var(--font)', fontSize: 11, color: 'var(--text-3)', marginTop: 2 },
+};
 
 // ── Import / Export Panel ──────────────────────────────────────────────────────
 
